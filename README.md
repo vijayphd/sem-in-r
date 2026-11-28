@@ -42,8 +42,10 @@ install.packages(c("lavaan", "semTools", "psych", "GPArotation", "semPlot", "kni
 ```bash
 git clone https://github.com/vijayphd/sem-in-r.git
 cd sem-in-r
-quarto render analysis.qmd   # writes analysis.html and analysis.md
+quarto render analysis.qmd
 ```
+
+This writes `analysis.html` and `analysis.md`.
 
 No Quarto? Open `analysis.qmd` in RStudio and click **Render**, or run the chunks one by one. To pull out a plain R script, use `knitr::purl("analysis.qmd")`.
 
