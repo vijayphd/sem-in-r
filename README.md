@@ -80,7 +80,7 @@ It comes from [teaching-datasets](https://github.com/vijayphd/teaching-datasets)
 - **Bootstrap.** 1,000 resamples keep the render fast. Use 5,000 or more for a paper.
 - **Moderation.** Composite scores are used because most journals in the field report it that way. For a latent interaction, see `semTools::indProd()` or `modsem`.
 - **Harman's test** is weak evidence. If a reviewer pushes, add a common latent method factor or a marker variable.
-- **PLS-SEM** (seminr, SmartPLS-style) will get its own companion repository.
+- **PLS-SEM** (seminr, SmartPLS-style) on the same data is in the companion repository [pls-sem-in-r](https://github.com/vijayphd/pls-sem-in-r).
 
 ## Cite
 
