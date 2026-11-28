@@ -1,0 +1,294 @@
+---
+title: "From survey to structural model: a complete SEM workflow in R"
+subtitle: "EFA → CFA → reliability and validity → invariance → SEM with mediation → moderation"
+author: "Dr. Vijayakumar P"
+date: last-modified
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    embed-resources: true
+    code-fold: show
+    df-print: kable
+  gfm:
+    output-file: analysis.md
+execute:
+  warning: false
+  message: false
+---
+
+This walk-through takes one survey dataset through every step a management thesis or journal article needs, using only free R packages. Each step reports what reviewers ask for and the cut-off it is judged against.
+
+The data is [`data/workplace_survey.csv`](data/workplace_survey.md): 600 synthetic employees answering 22 five-point Likert items on five constructs. Because it is synthetic, the true model is known, so you can check whether each step recovers it.
+
+| Construct | Items | Role |
+|---|---|---|
+| Performance Pressure (PP) | PP1–PP5 | Predictor (PP5 reverse-coded) |
+| Perceived Supervisor Support (PSS) | PSS1–PSS4 | Predictor and moderator (PSS4 is weak) |
+| Work Engagement (WE) | WE1–WE4 | Mediator |
+| Creative Work Involvement (CWI) | CWI1–CWI4 | Outcome |
+| Unethical Pro-organizational Behaviour (UPB) | UPB1–UPB5 | Outcome |
+
+```{r}
+#| label: setup
+library(lavaan)
+library(semTools)
+library(psych)
+library(knitr)
+source("R/sem_helpers.R")
+
+survey <- read.csv("data/workplace_survey.csv")
+items <- grep("^(PP|PSS|WE|CWI|UPB)[0-9]$", names(survey), value = TRUE)
+```
+
+## 1. Data screening
+
+Reverse-code PP5 first. On a 1–5 scale, the recoded value is `6 - x`.
+
+```{r}
+#| label: screening
+survey$PP5 <- 6 - survey$PP5
+
+c(respondents = nrow(survey), missing_cells = sum(is.na(survey[items])))
+d <- describe(survey[items])[, c("mean", "sd", "skew", "kurtosis")]
+kable(round(d, 2))
+```
+
+All skewness values fall within ±2 and all kurtosis values within ±7 (Kline, 2016), so maximum-likelihood estimation with robust standard errors (MLR) is reasonable. For strongly skewed ordinal items, use `estimator = "WLSMV"` with `ordered = TRUE` instead.
+
+## 2. Exploratory factor analysis
+
+Check that the data can be factored, decide how many factors to keep, then inspect the loadings.
+
+```{r}
+#| label: efa-suitability
+kmo <- KMO(survey[items])
+bart <- cortest.bartlett(cor(survey[items]), n = nrow(survey))
+c(KMO = round(kmo$MSA, 3), Bartlett_chisq = round(bart$chisq), df = bart$df, p = signif(bart$p.value, 3))
+```
+
+KMO above .80 is "meritorious" (Kaiser, 1974), and a significant Bartlett test means the correlation matrix is not an identity matrix.
+
+```{r}
+#| label: parallel
+#| fig-cap: "Parallel analysis: keep factors whose eigenvalue beats the simulated one."
+pa <- fa.parallel(survey[items], fa = "fa", fm = "ml", plot = TRUE)
+```
+
+```{r}
+#| label: efa
+efa <- fa(survey[items], nfactors = pa$nfact, rotate = "oblimin", fm = "ml")
+print(efa$loadings, cutoff = 0.30, sort = TRUE)
+```
+
+Parallel analysis suggests `r pa$nfact` factors, matching the five constructs. Every item loads on its intended factor with no cross-loadings above .30, except **PSS4**, whose loading falls well below the usual .50 threshold. It is a candidate for deletion, and the CFA confirms it.
+
+## 3. Confirmatory factor analysis
+
+```{r}
+#| label: cfa-initial
+model_cfa <- "
+  PP  =~ PP1 + PP2 + PP3 + PP4 + PP5
+  PSS =~ PSS1 + PSS2 + PSS3 + PSS4
+  WE  =~ WE1 + WE2 + WE3 + WE4
+  CWI =~ CWI1 + CWI2 + CWI3 + CWI4
+  UPB =~ UPB1 + UPB2 + UPB3 + UPB4 + UPB5
+"
+fit0 <- cfa(model_cfa, data = survey, estimator = "MLR")
+kable(subset(loading_table(fit0), Flag != ""))
+```
+
+Drop PSS4 and refit. Report the deletion and the reason in your paper. Don't drop items only to improve fit.
+
+```{r}
+#| label: cfa-final
+model_cfa <- sub("PSS3 \\+ PSS4", "PSS3", model_cfa)
+fit_cfa <- cfa(model_cfa, data = survey, estimator = "MLR")
+kable(fit_table(fit_cfa))
+```
+
+```{r}
+#| label: loadings
+kable(loading_table(fit_cfa))
+```
+
+Fit is good, but check the largest modification indices for anything the model misses.
+
+```{r}
+#| label: modindices
+mi <- modindices(fit_cfa, sort. = TRUE, maximum.number = 5)
+mi$Suggestion <- ifelse(mi$op == "=~", paste(mi$rhs, "also loads on", mi$lhs),
+                        paste(mi$lhs, "and", mi$rhs, "residuals correlate"))
+kable(mi[, c("Suggestion", "mi", "sepc.all")], digits = 2, row.names = FALSE,
+      col.names = c("Suggestion", "MI", "Expected std. change"))
+```
+
+The top suggestion is a cross-loading of **WE3** ("time passes quickly when I am working") on CWI. That makes sense, since absorption in work overlaps with creative involvement. Only add a path like this if theory supports it, and say so in the paper. Here we keep the model as specified, because fit already meets every cut-off.
+
+## 4. Reliability and validity
+
+**Convergent validity**: Cronbach's α and composite reliability (CR) ≥ .70, and average variance extracted (AVE) ≥ .50 (Hair et al., 2019).
+
+```{r}
+#| label: reliability
+kable(reliability_table(fit_cfa, survey))
+```
+
+**Discriminant validity, Fornell–Larcker**: the diagonal (√AVE) should exceed every correlation in its row and column.
+
+```{r}
+#| label: fornell
+kable(fornell_larcker(fit_cfa))
+```
+
+**Discriminant validity, HTMT**: every ratio should be below .85 (Henseler et al., 2015). HTMT is the stricter test and the one reviewers now expect.
+
+```{r}
+#| label: htmt
+kable(htmt_table(fit_cfa, survey))
+```
+
+## 5. Common method bias
+
+All constructs come from one self-report survey, so test whether a single factor explains most of the variance (Harman's test). It is a weak test, but reviewers in management still ask for it. A stronger check is to compare against a model that adds a common latent method factor.
+
+```{r}
+#| label: harman
+harman <- fa(survey[setdiff(items, "PSS4")], nfactors = 1, rotate = "none", fm = "ml")
+single_share <- harman$Vaccounted["Proportion Var", 1]
+round(single_share, 3)
+```
+
+One factor explains `r round(100 * single_share, 1)`% of the variance, below the 50% threshold (Podsakoff et al., 2003).
+
+## 6. Measurement invariance by gender
+
+Before comparing men and women, show that the instrument measures the same thing in both groups. Fit configural (same structure), metric (equal loadings) and scalar (equal loadings and intercepts) models. Invariance holds at each step if ΔCFI ≤ .01 and ΔRMSEA ≤ .015 (Chen, 2007).
+
+```{r}
+#| label: invariance
+configural <- cfa(model_cfa, data = survey, group = "gender", estimator = "MLR")
+metric <- cfa(model_cfa, data = survey, group = "gender", estimator = "MLR", group.equal = "loadings")
+scalar <- cfa(model_cfa, data = survey, group = "gender", estimator = "MLR",
+              group.equal = c("loadings", "intercepts"))
+kable(invariance_table(list(Configural = configural, Metric = metric, Scalar = scalar)))
+```
+
+Scalar invariance holds, so latent means and structural paths can be compared across gender.
+
+## 7. Structural model with mediation
+
+The hypotheses:
+
+- **H1** PP → WE (+) · **H2** PSS → WE (+) · **H3** WE → CWI (+)
+- **H4** WE mediates PP → CWI · **H5** PP → UPB (+) · **H6** PSS → UPB (−)
+
+Indirect effects aren't normally distributed, so test them with bootstrapped confidence intervals. This uses 1,000 resamples to keep the render quick; use 5,000 for a paper.
+
+```{r}
+#| label: sem
+model_sem <- paste(model_cfa, "
+  WE  ~ a1 * PP + a2 * PSS
+  CWI ~ b  * WE + c  * PP
+  UPB ~ PP + PSS
+  indirect := a1 * b
+  total    := c + a1 * b
+")
+set.seed(2026)
+fit_sem <- sem(model_sem, data = survey, se = "bootstrap", bootstrap = 1000)
+kable(fit_table(fit_sem))
+```
+
+```{r}
+#| label: paths
+est <- parameterEstimates(fit_sem, standardized = TRUE, boot.ci.type = "perc")
+paths <- subset(est, op %in% c("~", ":="))
+paths$Path <- ifelse(paths$op == "~", paste(paths$rhs, "->", paths$lhs), paths$lhs)
+kable(data.frame(Path = paths$Path, beta = round(paths$std.all, 3), B = round(paths$est, 3),
+                 `95% CI` = sprintf("[%.3f, %.3f]", paths$ci.lower, paths$ci.upper),
+                 p = apa_p(paths$pvalue), check.names = FALSE))
+```
+
+```{r}
+#| label: path-diagram
+#| fig-cap: "Standardised structural model."
+#| fig-width: 9
+#| fig-height: 5
+library(semPlot)
+# Node order is PP, PSS, WE, CWI, UPB; place them so no labels collide.
+coords <- matrix(c(-1, -0.6,   -1, 0.6,   0, -0.2,   1, -0.6,   1, 0.6), ncol = 2, byrow = TRUE)
+draw <- function() semPaths(fit_sem, what = "std", whatLabels = "std", layout = coords,
+                            structural = TRUE, residuals = FALSE, edge.label.cex = 1.1,
+                            edge.label.position = 0.6,
+                            sizeLat = 9, nCharNodes = 0, edge.color = "#2b4c7e", fade = FALSE)
+draw()
+png("figures/path-diagram.png", width = 1600, height = 900, res = 170); draw(); invisible(dev.off())
+```
+
+```{r}
+#| label: mediation-values
+ind <- subset(est, label == "indirect")
+dir <- subset(est, label == "c")
+```
+
+The indirect effect of PP on CWI through WE is `r round(ind$est, 3)` (95% CI [`r round(ind$ci.lower, 3)`, `r round(ind$ci.upper, 3)`]). The interval excludes zero, so H4 is supported. The direct effect `r if (dir$ci.lower > 0 | dir$ci.upper < 0) "also excludes zero" else "does not differ from zero"` (β = `r round(dir$std.all, 3)`, 95% CI [`r round(dir$ci.lower, 3)`, `r round(dir$ci.upper, 3)`]), so the mediation is **`r if (dir$ci.lower > 0 | dir$ci.upper < 0) "partial" else "full"`**.
+
+## 8. Moderation: does supervisor support buffer pressure?
+
+Test whether PSS weakens PP → UPB (H7). Latent interactions are possible in lavaan (`semTools::indProd()` builds double-mean-centred product indicators), but most papers use mean-centred composite scores, shown here.
+
+```{r}
+#| label: moderation
+score <- function(prefix, drop = NULL) rowMeans(survey[setdiff(grep(paste0("^", prefix, "[0-9]$"), names(survey), value = TRUE), drop)])
+comp <- data.frame(PP = score("PP"), PSS = score("PSS", "PSS4"), UPB = score("UPB"))
+comp$PP_c <- comp$PP - mean(comp$PP)
+comp$PSS_c <- comp$PSS - mean(comp$PSS)
+
+mod <- lm(UPB ~ PP_c * PSS_c, data = comp)
+kable(round(summary(mod)$coefficients, 3))
+```
+
+```{r}
+#| label: simple-slopes
+#| fig-cap: "Effect of performance pressure on UPB at low and high supervisor support."
+sd_pss <- sd(comp$PSS_c)
+slopes <- sapply(c(Low = -sd_pss, Mean = 0, High = sd_pss),
+                 function(m) unname(coef(mod)["PP_c"] + coef(mod)["PP_c:PSS_c"] * m))
+round(slopes, 3)
+
+pp <- seq(min(comp$PP_c), max(comp$PP_c), length.out = 50)
+plot(NULL, xlim = range(pp), ylim = c(1.5, 3.8), xlab = "Performance pressure (centred)",
+     ylab = "Predicted UPB", las = 1, bty = "l")
+cols <- c(Low = "#c0392b", Mean = "#7f8c8d", High = "#2b4c7e")
+for (lvl in names(slopes)) {
+  m <- c(Low = -sd_pss, Mean = 0, High = sd_pss)[lvl]
+  lines(pp, predict(mod, data.frame(PP_c = pp, PSS_c = m)), lwd = 3, col = cols[lvl])
+}
+legend("topleft", paste(names(slopes), "support"), col = cols, lwd = 3, bty = "n")
+```
+
+The negative interaction (`r apa_p(summary(mod)$coefficients["PP_c:PSS_c", 4])`) means the pressure-to-UPB slope is steepest when support is low (`r round(slopes["Low"], 2)`) and flattest when it is high (`r round(slopes["High"], 2)`), so supervisor support buffers the effect. H7 is supported.
+
+## 9. Reporting template
+
+Adapt this paragraph for your results section. Every number in it is computed above.
+
+```{r}
+#| label: write-up
+fm <- fitMeasures(fit_cfa, c("cfi.robust", "tli.robust", "rmsea.robust", "srmr"))
+rel <- reliability_table(fit_cfa, survey)
+h <- htmt_table(fit_cfa, survey)
+```
+
+> The five-factor measurement model fit the data well (CFI = `r sprintf("%.3f", fm[1])`, TLI = `r sprintf("%.3f", fm[2])`, RMSEA = `r sprintf("%.3f", fm[3])`, SRMR = `r sprintf("%.3f", fm[4])`) after one item with a loading below .50 (PSS4) was removed. Composite reliability ranged from `r sprintf("%.2f", min(rel$CR))` to `r sprintf("%.2f", max(rel$CR))` and AVE from `r sprintf("%.2f", min(rel$AVE))` to `r sprintf("%.2f", max(rel$AVE))`, supporting convergent validity. All HTMT ratios were below .85 (maximum = `r sprintf("%.2f", max(h, na.rm = TRUE))`), supporting discriminant validity. Scalar invariance across gender was established (ΔCFI ≤ .01). In the structural model, work engagement `r if (dir$ci.lower > 0 | dir$ci.upper < 0) "partially" else "fully"` mediated the effect of performance pressure on creative work involvement (indirect effect = `r sprintf("%.3f", ind$est)`, 95% bootstrap CI [`r sprintf("%.3f", ind$ci.lower)`, `r sprintf("%.3f", ind$ci.upper)`]), and perceived supervisor support weakened the positive effect of performance pressure on unethical pro-organizational behaviour.
+
+## References
+
+- Chen, F. F. (2007). Sensitivity of goodness of fit indexes to lack of measurement invariance. *Structural Equation Modeling, 14*(3), 464–504.
+- Hair, J. F., Black, W. C., Babin, B. J., & Anderson, R. E. (2019). *Multivariate data analysis* (8th ed.). Cengage.
+- Henseler, J., Ringle, C. M., & Sarstedt, M. (2015). A new criterion for assessing discriminant validity in variance-based structural equation modeling. *Journal of the Academy of Marketing Science, 43*(1), 115–135.
+- Hu, L., & Bentler, P. M. (1999). Cutoff criteria for fit indexes in covariance structure analysis. *Structural Equation Modeling, 6*(1), 1–55.
+- Kaiser, H. F. (1974). An index of factorial simplicity. *Psychometrika, 39*(1), 31–36.
+- Kline, R. B. (2016). *Principles and practice of structural equation modeling* (4th ed.). Guilford.
+- Podsakoff, P. M., MacKenzie, S. B., Lee, J.-Y., & Podsakoff, N. P. (2003). Common method biases in behavioral research. *Journal of Applied Psychology, 88*(5), 879–903.
+- Rosseel, Y. (2012). lavaan: An R package for structural equation modeling. *Journal of Statistical Software, 48*(2), 1–36.
