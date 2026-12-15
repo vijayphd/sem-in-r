@@ -8,6 +8,7 @@
 [![lavaan](https://img.shields.io/badge/lavaan-0.6%2B-2b4c7e.svg)](https://lavaan.ugent.be/)
 [![Quarto](https://img.shields.io/badge/Quarto-report-75AADB.svg)](https://quarto.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Launch in Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/vijayphd/sem-in-r/HEAD?urlpath=rstudio)
 
 **[Read the full worked analysis →](analysis.md)**
 

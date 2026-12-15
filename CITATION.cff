@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "SEM in R for Management Research"
+abstract: "A reviewer-ready SEM workflow in R with lavaan: EFA, CFA, reliability and validity (CR, AVE, HTMT), measurement invariance, bootstrapped mediation, moderation and an auto-filled APA write-up."
+authors:
+  - name: "Vijayakumar P"
+    website: "https://vijayphd.com"
+license: MIT
+repository-code: "https://github.com/vijayphd/sem-in-r"
+url: "https://github.com/vijayphd/sem-in-r"
