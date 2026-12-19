@@ -91,4 +91,4 @@ Please also cite the packages: lavaan (Rosseel, 2012), semTools and psych.
 
 ---
 
-<sub>Made by [Dr. Vijayakumar P](https://vijayphd.com) · Ph.D. (Management), MBA, UGC JRF · free open textbooks at [yuvijen.com](https://yuvijen.com) · [YouTube](https://www.youtube.com/@Yuvijen) · [LinkedIn](https://www.linkedin.com/in/vijaymbaphd)</sub>
+<sub>Made by [Dr. Vijayakumar P](https://vijayphd.com) · Ph.D. (Management), MBA, UGC JRF · free open textbooks at [yuvijen.com](https://yuvijen.com) · [YouTube](https://www.youtube.com/@profvijayphd) · [LinkedIn](https://www.linkedin.com/in/vijaymbaphd)</sub>
